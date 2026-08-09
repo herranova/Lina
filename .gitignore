@@ -1,0 +1,18 @@
+# Build outputs
+LinaTray/bin/
+LinaTray/obj/
+
+# Large compiled/packaged binaries - GitHub's 100MB per-file limit blocks these
+# from a normal commit. They ship as GitHub Release assets instead (see README).
+LinaTray/publish-single/
+dist/
+dist.rar
+
+# Anonymous FTP helper scripts are a separate/local concern (hardcoded local
+# paths) and not part of the Lina Server app itself
+Install-Lina-FTP.ps1
+Install-Lina-FTP.bat
+
+# OS / editor cruft
+Thumbs.db
+.DS_Store
