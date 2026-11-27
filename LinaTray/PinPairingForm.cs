@@ -8,7 +8,7 @@ public sealed class PinPairingForm : Form
     {
         Dock = DockStyle.Fill,
         AutoSize = false,
-        Height = 44,
+        Height = 64,
         ForeColor = Color.DarkRed,
         Margin = new Padding(0, 10, 0, 0)
     };
@@ -91,8 +91,11 @@ public sealed class PinPairingForm : Form
             var success = await SunshineClient.SubmitPinAsync(credentials, pin, _nameBox.Text.Trim());
             if (success)
             {
+                // Telefon uygulamasi eslesmeden hemen sonra /token ister; kapiyi sadece
+                // simdi, kisa bir sure icin aciyoruz.
+                TransferService.OpenPairingWindow(TimeSpan.FromMinutes(2));
                 _statusLabel.ForeColor = Color.DarkGreen;
-                _statusLabel.Text = "Eşleştirme başarılı! Telefondan bağlanabilirsin.";
+                _statusLabel.Text = "Eşleştirme başarılı! Telefondan bağlanabilirsin.\n(Dosya/ekran erişimi için telefonun 2 dakika içinde bağlanması gerekir.)";
             }
             else
             {

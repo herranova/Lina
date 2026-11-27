@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 
 namespace LinaTray;
 
@@ -56,36 +57,89 @@ public static class SunshineClient
     // Sunshine'in hangi ekrani yakalayacagini (adaptor/monitor) device_id ile sabitler.
     // Bos deviceId, Sunshine'i "Windows'un o an birincil saydigi ekrani otomatik yakala"
     // varsayilan davranisina dondurur.
-    public static async Task<bool> SetOutputNameAsync(SunshineCredentials credentials, string deviceId)
-    {
-        using var client = CreateClient(credentials);
-        var response = await client.PostAsJsonAsync("/api/config", new { output_name = deviceId });
-        return response.IsSuccessStatusCode;
-    }
+    public static Task<bool> SetOutputNameAsync(SunshineCredentials credentials, string deviceId) =>
+        UpdateConfigAsync(credentials, "output_name", deviceId);
 
     // Sunshine'in hangi GPU/API ile encode yapacagini secer. Bos deger, Sunshine'in kendi
     // otomatik secimine (genelde ilk bulunan donanim enkoder) donuyor. "nvenc" NVIDIA GPU'yu,
     // "quicksync" Intel'in entegre GPU'sunu kullanir - oyun oynamadigimiz zamanlarda Quick Sync'e
     // gecmek NVIDIA GPU'yu tamamen boşta birakip isinma/guc tuketimini azaltir.
-    public static async Task<bool> SetEncoderAsync(SunshineCredentials credentials, string encoder)
+    public static Task<bool> SetEncoderAsync(SunshineCredentials credentials, string encoder) =>
+        UpdateConfigAsync(credentials, "encoder", encoder);
+
+    // Sunshine'in POST /api/config'i sunshine.conf'u GONDERILEN anahtarlarla SIFIRDAN yazar
+    // (birlestirmez). Eskiden sadece {output_name} ya da {encoder} gonderildigi icin her ekran/
+    // encoder degisikligi kurulumun yazdigi quicksync/fec/lan_encryption/system_tray ayarlarini
+    // ve bir onceki secimi siliyordu. Artik mevcut config okunup tek anahtar degistirilerek
+    // tamami geri yaziliyor. Okuma basarisizsa hicbir sey yazilmaz (kismi yazim = ayar kaybi).
+    private static readonly HashSet<string> NonConfigKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "status", "platform", "version", "restart_supported"
+    };
+
+    public static async Task<bool> UpdateConfigAsync(SunshineCredentials credentials, string key, string? value)
     {
         using var client = CreateClient(credentials);
-        var response = await client.PostAsJsonAsync("/api/config", new { encoder });
-        return response.IsSuccessStatusCode;
+
+        using var getResponse = await client.GetAsync("/api/config");
+        if (!getResponse.IsSuccessStatusCode)
+        {
+            return false;
+        }
+
+        var config = new Dictionary<string, string>(StringComparer.Ordinal);
+        using (var doc = JsonDocument.Parse(await getResponse.Content.ReadAsStringAsync()))
+        {
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (NonConfigKeys.Contains(prop.Name))
+                {
+                    continue;
+                }
+
+                config[prop.Name] = prop.Value.ValueKind switch
+                {
+                    JsonValueKind.String => prop.Value.GetString() ?? "",
+                    JsonValueKind.Null => "",
+                    _ => prop.Value.GetRawText()
+                };
+            }
+        }
+
+        // Bos deger = anahtari kaldir = Sunshine varsayilanina don (Sunshine bos degerleri zaten yazmaz).
+        if (string.IsNullOrEmpty(value))
+        {
+            config.Remove(key);
+        }
+        else
+        {
+            config[key] = value;
+        }
+
+        using var postResponse = await client.PostAsJsonAsync("/api/config", config);
+        return postResponse.IsSuccessStatusCode;
     }
 
     // Yeni config'in etkili olmasi icin Sunshine servisini yeniden baslatir. Sunshine
-    // yeniden baslarken baglanti koptugu icin burada olusan hata bekleniyor ve yutuluyor.
-    public static async Task RestartAsync(SunshineCredentials credentials)
+    // yeniden baslarken baglanti koptugu icin baglanti hatasi beklenen durumdur (basari);
+    // ama 401 (yanlis sifre) gibi acik bir red artik sessizce "yeniden baslatildi" denmiyor.
+    public static async Task<bool> RestartAsync(SunshineCredentials credentials)
     {
         try
         {
             using var client = CreateClient(credentials);
-            await client.PostAsync("/api/restart", null);
+            using var response = await client.PostAsync("/api/restart", null);
+            return response.IsSuccessStatusCode;
         }
         catch
         {
             // Beklenen davranis: servis yeniden baslarken baglanti kapanir.
+            return true;
         }
     }
 

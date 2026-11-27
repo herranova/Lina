@@ -53,6 +53,13 @@ public static class TransferTokenStore
             }
         }
 
+        return Regenerate();
+    }
+
+    // Yeni rastgele token uretip kaydeder; eski token'a sahip tum cihazlarin erisimi biter.
+    public static string Regenerate()
+    {
+        // Telefon uygulamasiyla uyum icin bicim ayni kaliyor (32 hex karakter, CSPRNG kaynakli).
         var token = Guid.NewGuid().ToString("N");
         Save(token);
         return token;

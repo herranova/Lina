@@ -45,12 +45,18 @@ internal sealed class TrayApplicationContext : ApplicationContext
 {
     private readonly NotifyIcon _notifyIcon;
     private readonly ToolStripMenuItem _ftpMenuItem;
+    private readonly SynchronizationContext? _uiContext;
 
     public TrayApplicationContext()
     {
         var menu = new ContextMenuStrip();
+        // ContextMenuStrip (bir Control) olusturulunca WinForms senkronizasyon baglami kurulur;
+        // arka plan thread'lerinden (TransferService) gelen bildirimleri UI thread'ine tasimak icin.
+        _uiContext = SynchronizationContext.Current;
         menu.Items.Add("Sunucu Bilgisi", null, (_, _) => ShowServerInfo());
         menu.Items.Add("PIN Eşleştir (telefon)", null, (_, _) => ShowPinPairing());
+        menu.Items.Add("Telefona Dosya/Ekran Erişimi Ver (2 dk)", null, (_, _) => OpenTransferPairingWindow());
+        menu.Items.Add("Dosya/Ekran Erişimini Sıfırla (tüm cihazlar)", null, (_, _) => ResetTransferAccess());
         menu.Items.Add(new ToolStripSeparator());
         _ftpMenuItem = new ToolStripMenuItem(string.Empty, null, async (_, _) => await ToggleFtpAsync());
         menu.Items.Add(_ftpMenuItem);
@@ -79,6 +85,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _notifyIcon.DoubleClick += (_, _) => ShowServerInfo();
 
         RefreshFtpMenuItem();
+
+        TransferService.TokenIssued += OnTransferTokenIssued;
 
         try
         {
@@ -120,6 +128,47 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         using var form = new PinPairingForm();
         form.ShowDialog();
+    }
+
+    // PIN eslestirmesi Sunshine web arayuzunden yapildiysa ya da telefon ilk seferde token
+    // alamadiysa, kapiyi elle kisa sureligine acmak icin.
+    private void OpenTransferPairingWindow()
+    {
+        TransferService.OpenPairingWindow(TimeSpan.FromMinutes(2));
+        _notifyIcon.ShowBalloonTip(5000, "Lina",
+            "2 dakika boyunca yerel ağdaki eşleştirilmiş telefon dosya/ekran erişimi alabilir. Şimdi telefondan bağlan.",
+            ToolTipIcon.Info);
+    }
+
+    private void ResetTransferAccess()
+    {
+        var answer = MessageBox.Show(
+            "Tüm telefon/tabletlerin dosya gezgini ve ekran seçimi erişimi iptal edilecek. " +
+            "Tekrar kullanmak için her cihazı 'Telefona Dosya/Ekran Erişimi Ver' ile yeniden yetkilendirmen gerekecek.\n\nDevam edilsin mi?",
+            "Lina", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+        if (answer != DialogResult.Yes)
+        {
+            return;
+        }
+
+        TransferService.ResetToken();
+        MessageBox.Show("Erişim sıfırlandı.", "Lina", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    private void OnTransferTokenIssued(string remoteAddress)
+    {
+        void Show(object? _) => _notifyIcon.ShowBalloonTip(5000, "Lina",
+            $"{remoteAddress} adresindeki cihaza dosya/ekran erişimi verildi. Sen değilsen menüden 'Erişimi Sıfırla'yı kullan.",
+            ToolTipIcon.Info);
+
+        if (_uiContext is not null)
+        {
+            _uiContext.Post(Show, null);
+        }
+        else
+        {
+            Show(null);
+        }
     }
 
     private void RefreshFtpMenuItem()
@@ -406,7 +455,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
             CredentialsStore.Save(credentials);
         }
 
-        await SunshineClient.RestartAsync(credentials);
+        if (!await SunshineClient.RestartAsync(credentials))
+        {
+            MessageBox.Show(
+                "Lina yeniden başlatılamadı. Kullanıcı adı/şifreyi 'Lina Kimlik Bilgilerini Değiştir' ile kontrol et.",
+                "Lina", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+
         MessageBox.Show("Lina yeniden başlatıldı.", "Lina", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 

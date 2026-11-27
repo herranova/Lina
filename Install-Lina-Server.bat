@@ -64,7 +64,7 @@ if %errorlevel% neq 0 (
 :: taradigindan, en masum yorum bile TUM script'in calismasini bozabiliyor
 :: (2026-07-20'de canli makinede saatlerce debug edildi). Aciklama gerekiyorsa
 :: bloktan ONCE veya SONRA yaz, asla icinde degil.
-echo [1/8] Sunshine kontrol ediliyor...
+echo [1/9] Sunshine kontrol ediliyor...
 if exist "%ProgramFiles%\Sunshine\sunshine.exe" (
     echo   Sunshine zaten kurulu, dokunulmuyor ^(guncelleme otomatik yapilmiyor - config kaybini onlemek icin^).
     set "NEEDS_ENCODER_CONFIG=1"
@@ -148,22 +148,29 @@ echo [3/9] Sanal ekran surucusu kontrol ediliyor...
 :: NOT: pnputil /add-driver ciktisi asagida artik bastirilmiyor (>nul kaldirildi) -
 :: imza dogrulama/Secure Boot gibi hatalar ekranda gorunsun diye; UYARI mesaji tek
 :: basina yeterli detay vermiyordu.
+:: Surucu dosyalari iki yerde olabilir: kaynak deposunda LinaTray\vdd-driver\, Release
+:: paketinde (LinaServer-dist.zip) kokteki VirtualDisplayDriver\ - ikisini de destekliyoruz
+:: ki depo ve paket icin ayri ayri betik kopyalari tutulmasin.
+set "VDD_SRC=%SCRIPT_DIR%LinaTray\vdd-driver\VirtualDisplayDriver"
+set "VDD_PS1=%SCRIPT_DIR%LinaTray\vdd-driver\Install-VddDevice.ps1"
+if not exist "%VDD_SRC%\MttVDD.inf" set "VDD_SRC=%SCRIPT_DIR%VirtualDisplayDriver"
+if not exist "%VDD_PS1%" set "VDD_PS1=%SCRIPT_DIR%VirtualDisplayDriver\Install-VddDevice.ps1"
 set "VDD_ALREADY_INSTALLED=0"
 pnputil /enum-devices /deviceid "Root\MttVDD" 2>nul | find /i "MttVDD" >nul
 if !errorlevel! equ 0 set "VDD_ALREADY_INSTALLED=1"
 if "%VDD_ALREADY_INSTALLED%"=="1" (
     echo   Surucu zaten kurulu, dokunulmuyor.
-) else if not exist "%SCRIPT_DIR%LinaTray\vdd-driver\VirtualDisplayDriver\MttVDD.inf" (
+) else if not exist "%VDD_SRC%\MttVDD.inf" (
     echo   UYARI: Surucu kaynak dosyalari bulunamadi.
-    echo   RemoteDesktop klasorunun TAMAMINI kopyaladigindan emin ol - sadece bu
-    echo   .bat dosyasi yetmez, yanindaki LinaTray klasorune de ihtiyaci var.
+    echo   Paketin TAMAMINI ayni klasore cikardigindan emin ol - sadece bu .bat
+    echo   dosyasi yetmez, yanindaki VirtualDisplayDriver klasorune de ihtiyaci var.
 ) else (
     echo   Surucu kuruluyor...
     if not exist "C:\VirtualDisplayDriver" mkdir "C:\VirtualDisplayDriver"
-    xcopy "%SCRIPT_DIR%LinaTray\vdd-driver\VirtualDisplayDriver\*" "C:\VirtualDisplayDriver\" /Y /Q >nul
+    xcopy "%VDD_SRC%\*" "C:\VirtualDisplayDriver\" /Y /Q >nul
     pnputil /add-driver "C:\VirtualDisplayDriver\MttVDD.inf" /install
-    powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%LinaTray\vdd-driver\Install-VddDevice.ps1" -InfPath "C:\VirtualDisplayDriver\MttVDD.inf" -HardwareId "Root\MttVDD"
-    if %errorlevel% equ 0 (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%VDD_PS1%" -InfPath "C:\VirtualDisplayDriver\MttVDD.inf" -HardwareId "Root\MttVDD"
+    if !errorlevel! equ 0 (
         echo   Surucu kuruldu ^(surucu dosyasi degistiyse Windows YENIDEN BASLATILANA
         echo   kadar sanal monitor gorunmeyebilir - gormezsen bilgisayari yeniden baslat^).
         timeout /t 3 >nul
@@ -240,12 +247,27 @@ echo.
 :: Onceki kurulumdan kalma kurali silip yeniden ekliyoruz (sadece isimle "var mi"
 :: kontrolu, script guncellenip yeni bir port eklendiginde - ornegin 47992 - eski
 :: kurali "zaten var" sanip atlayip yeni portu hic acmiyordu).
+::
+:: GUVENLIK (1.1.0): yonetim paneli (47990) ve dosya/ekran servisi (47992) eskiden akis
+:: portlariyla ayni kuralda, HER agdan (kafe/otel Wi-Fi'si, port yonlendirmesiyle internet
+:: dahil) erisime acikti. Artik bu ikisi ayri bir kuralda ve sadece yerel alt agdan
+:: (remoteip=localsubnet) erisilebilir; uzaktan akis icin gereken portlar degismedi.
 echo [7/9] Guvenlik duvari kurallari guncelleniyor...
 netsh advfirewall firewall delete rule name="Lina Server TCP" >nul 2>&1
 netsh advfirewall firewall delete rule name="Lina Server UDP" >nul 2>&1
-netsh advfirewall firewall add rule name="Lina Server TCP" dir=in action=allow protocol=TCP localport=47984,47989,47990,48010,47992 >nul
+netsh advfirewall firewall delete rule name="Lina Server Yerel Ag TCP" >nul 2>&1
+netsh advfirewall firewall add rule name="Lina Server TCP" dir=in action=allow protocol=TCP localport=47984,47989,48010 >nul
 netsh advfirewall firewall add rule name="Lina Server UDP" dir=in action=allow protocol=UDP localport=47998-48010 >nul
+netsh advfirewall firewall add rule name="Lina Server Yerel Ag TCP" dir=in action=allow protocol=TCP localport=47990,47992 remoteip=localsubnet >nul
 echo   Kurallar guncellendi.
+:: LinaTray, bilgisayar yeniden baslayinca Baslangic klasorunden NORMAL kullanici olarak
+:: aciliyor. URL rezervasyonu olmadan HttpListener http://+:47992 adresini dinleyemeyip
+:: sessizce sadece localhost'a dusuyordu - telefon ekran secimi/dosya gezgini ilk yeniden
+:: baslatmadan sonra calismiyordu. SDDL "IU" (etkilesimli kullanicilar), Turkce Windows'ta
+:: "Everyone/Herkes" gibi yerellestirilmis grup adlarina takilmamak icin.
+netsh http delete urlacl url=http://+:47992/ >nul 2>&1
+netsh http add urlacl url=http://+:47992/ sddl=D:(A;;GX;;;IU) >nul
+echo   Dosya/ekran servisi icin ag izni verildi.
 echo.
 
 :: 8. Lina Tray kurulumu
@@ -264,8 +286,8 @@ taskkill /F /IM LinaTray.exe >nul 2>&1
 timeout /t 1 >nul
 
 if not exist "%SCRIPT_DIR%LinaTray\publish-single\LinaTray.exe" (
-    echo   UYARI: LinaTray.exe bulunamadi. RemoteDesktop klasorunun TAMAMINI
-    echo   kopyaladigindan emin ol - sadece bu .bat dosyasi yetmez.
+    echo   UYARI: LinaTray.exe bulunamadi. Release paketinin ^(LinaServer-dist.zip^)
+    echo   TAMAMINI ayni klasore cikardigindan emin ol - sadece bu .bat dosyasi yetmez.
 ) else (
     if not exist "%INSTALL_DIR%" mkdir "%INSTALL_DIR%"
     xcopy "%SCRIPT_DIR%LinaTray\publish-single\LinaTray.exe" "%INSTALL_DIR%\" /Y /Q >nul

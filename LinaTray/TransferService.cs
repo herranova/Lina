@@ -15,7 +15,31 @@ public static class TransferService
     private static HttpListener? _listener;
     private static string _token = "";
 
+    // GET /token yalnizca bu zamana kadar acik (UTC). Varsayilan: kapali.
+    private static long _pairingWindowUntilTicks = DateTime.MinValue.Ticks;
+
     public static string Token => _token;
+
+    // Token bir cihaza verildiginde (istek yapan IP ile) tetiklenir - tepside bildirim icin.
+    public static event Action<string>? TokenIssued;
+
+    public static bool IsPairingWindowOpen =>
+        DateTime.UtcNow.Ticks < Interlocked.Read(ref _pairingWindowUntilTicks);
+
+    // Yeni bir telefonun token'i otomatik alabilmesi icin kisa sureli kapi acar. PIN
+    // eslestirmesi basarili olunca ve tepsi menusunden elle cagrilir.
+    public static void OpenPairingWindow(TimeSpan duration) =>
+        Interlocked.Exchange(ref _pairingWindowUntilTicks, (DateTime.UtcNow + duration).Ticks);
+
+    public static void ClosePairingWindow() =>
+        Interlocked.Exchange(ref _pairingWindowUntilTicks, DateTime.MinValue.Ticks);
+
+    // Tum eslestirilmis cihazlarin dosya/ekran erisimini iptal eder (token degisir).
+    public static void ResetToken()
+    {
+        ClosePairingWindow();
+        _token = TransferTokenStore.Regenerate();
+    }
 
     public static void Start()
     {
@@ -67,11 +91,20 @@ public static class TransferService
         try
         {
             // /token, telefonun ilk kez token almasi icin var - o yuzden token'in kendisiyle
-            // korunamaz. Bunun yerine telefonun zaten Moonlight/Sunshine PIN eslesmesini
-            // tamamlamis olmasina guveniyoruz: PIN eslesmesi zaten tam uzak masaustu kontrolu
-            // veriyor (ekran secimden cok daha hassas bir yetki), o yuzden ayni LAN'da
-            // token'i da acikca istemek ek bir guvenlik acigi yaratmiyor.
+            // korunamaz. GUVENLIK (1.1.0): eskiden /token her zaman, her agdan, hicbir dogrulama
+            // olmadan cevap veriyordu; token da tum disk uzerinde dosya okuma/YAZMA yetkisi
+            // verdiginden ayni agdaki herhangi biri (kafe/otel Wi-Fi'si dahil) bilgisayara dosya
+            // birakabiliyordu (ornegin Baslangic klasorune -> kod calistirma). Artik token yalnizca
+            // (1) PIN eslestirmesinden hemen sonra ya da tepsiden acilan kisa pencerede ve
+            // (2) yerel agdaki bir adrese veriliyor; her verilisinde tepside bildirim cikiyor.
             bool isTokenBootstrap = ctx.Request.HttpMethod == "GET" && ctx.Request.Url?.AbsolutePath == "/token";
+            if (isTokenBootstrap && (!IsPairingWindowOpen || !IsLocalNetworkAddress(ctx.Request.RemoteEndPoint?.Address)))
+            {
+                ctx.Response.StatusCode = 403;
+                await WriteJsonAsync(ctx, JsonSerializer.Serialize(new { error = "pairing_window_closed" }));
+                return;
+            }
+
             if (!isTokenBootstrap && !TokenMatches(ctx.Request.Headers["X-Lina-Token"]))
             {
                 ctx.Response.StatusCode = 401;
@@ -124,6 +157,45 @@ public static class TransferService
     private static async Task HandleGetTokenAsync(HttpListenerContext ctx)
     {
         await WriteJsonAsync(ctx, JsonSerializer.Serialize(new { token = _token }));
+        try
+        {
+            TokenIssued?.Invoke(ctx.Request.RemoteEndPoint?.Address?.ToString() ?? "?");
+        }
+        catch
+        {
+            // bildirim hatasi istegi etkilemesin
+        }
+    }
+
+    // Loopback, RFC1918 ozel IPv4, link-local ve IPv6 ULA adresleri. Port yonlendirmesiyle
+    // internetten gelen bir istek token alamasin diye (guvenlik duvari kuralina ek savunma).
+    private static bool IsLocalNetworkAddress(IPAddress? address)
+    {
+        if (address is null)
+        {
+            return false;
+        }
+
+        if (address.IsIPv4MappedToIPv6)
+        {
+            address = address.MapToIPv4();
+        }
+
+        if (IPAddress.IsLoopback(address))
+        {
+            return true;
+        }
+
+        if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+        {
+            var b = address.GetAddressBytes();
+            return b[0] == 10
+                   || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
+                   || (b[0] == 192 && b[1] == 168)
+                   || (b[0] == 169 && b[1] == 254);
+        }
+
+        return address.IsIPv6LinkLocal || address.IsIPv6UniqueLocal;
     }
 
     // Telefondan "Ekran Seç" menüsünü açtığında LinaTray'in zaten sunshine.log'dan

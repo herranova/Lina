@@ -8,7 +8,9 @@
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 
-dotnet publish (Join-Path $root "LinaTray.csproj") -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o (Join-Path $root "publish-single")
+# EnableCompressionInSingleFile: self-contained tek dosya ~150MB yerine yaklasik yarisi.
+dotnet publish (Join-Path $root "LinaTray.csproj") -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o (Join-Path $root "publish-single")
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish basarisiz (cikis kodu $LASTEXITCODE)" }
 
 $exePath = Join-Path $root "publish-single\LinaTray.exe"
 $cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.Subject -eq "CN=Lina Server Local" } | Select-Object -First 1

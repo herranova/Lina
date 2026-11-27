@@ -17,7 +17,7 @@ Sunshine ve Moonlight teknik olarak güçlü ama kurulum ve günlük kullanım t
 
 ## Kurulum
 
-1. Bu depoyu (veya bir [Release](../../releases) içindeki hazır paketi) tam olarak indir.
+1. [Son sürümdeki](../../releases/latest) `LinaServer-dist.zip` paketini indirip bir klasöre çıkar. (Depoyu doğrudan indirirsen derlenmiş `LinaTray.exe` içinde olmaz; önce `LinaTray\Publish-Signed.ps1` ile derlemen gerekir.)
 2. `Install-Lina-Server.bat` dosyasını **yönetici olarak** çalıştır.
 3. Kurulum bitince açılan tarayıcıda (`https://localhost:47990`) **kendi kullanıcı adı ve şifreni** oluştur. Sunshine hiçbir varsayılan/otomatik şifre atamaz — ilk kurulumda mutlaka kendin belirlersin.
 4. Bundan sonra saat simgesinin yanındaki Lina ikonundan PIN eşleştirme, sanal ekran ve kimlik bilgisi yönetimini yapabilirsin.
@@ -27,10 +27,16 @@ Uzaktan (ev/ofis dışından) erişmek istiyorsan modeminde akış portlarını 
 ## LinaTray menüsü
 
 - **Sunucu Bilgisi** — bilgisayar adı, LAN IP'leri ve bağlantı portları tek ekranda.
-- **PIN Eşleştir (telefon)** — web arayüzüne girmeden tepsiden eşleştirme.
-- **Cihaz Eşleştir (PC-PC)** — bilgisayardan bilgisayara bağlantı.
-- **Sanal Ekranı Otomatik Ayarla** — çift ekran çözümünün kalbi.
-- **Sunshine Web Arayüzünü Aç / Kimlik Bilgilerini Değiştir** — ayarlara hızlı erişim.
+- **PIN Eşleştir (telefon)** — web arayüzüne girmeden tepsiden eşleştirme. Başarılı eşleşmeden sonra telefon 2 dakika içinde dosya/ekran erişimini otomatik alır.
+- **Telefona Dosya/Ekran Erişimi Ver (2 dk)** — eşleştirmeyi web arayüzünden yaptıysan ya da telefon erişimi ilk seferde alamadıysa.
+- **Dosya/Ekran Erişimini Sıfırla** — tüm cihazların dosya gezgini ve ekran seçimi yetkisini iptal eder.
+- **FTP Sunucusu** — Windows'un FTP servisi kuruluysa tek tıkla aç/kapat.
+- **Ekranları Genişlet / Yinele** — Win+P ile aynı, menüden.
+- **Ekran Hedefini Değiştir** — Lina'nın hangi ekranı (fiziksel ya da sanal) yayınlayacağını seçer; çift ekran çözümünün kalbi.
+- **Encoder Değiştir** — NVIDIA NVENC (oyun) ile Intel Quick Sync (az ısınma) arasında geçiş.
+- **Web Arayüzünü Aç / Yeniden Başlat / Kimlik Bilgilerini Değiştir** — ayarlara hızlı erişim.
+
+Ekran hedefi ve encoder değişiklikleri mevcut Sunshine ayarlarını koruyarak yalnızca ilgili satırı günceller.
 
 ## Klasörler
 
@@ -45,7 +51,9 @@ Derlenmiş `.exe` ve üçüncü taraf istemci (Moonlight) gibi büyük ikili dos
 
 Kimlik bilgileri (Sunshine kullanıcı adı/şifresi) hiçbir zaman kaynak koduna gömülmez; LinaTray bunları yalnızca kurulumu yapan kişinin kendi bilgisayarında, Windows DPAPI ile o kullanıcı hesabına özel şifrelenmiş şekilde `%AppData%\Lina\config.json` içinde tutar.
 
-Kurulum betiği yönetim panelini (port 47990) yerel ağdan erişilebilir yapar. Bunu router üzerinden internete yönlendirmeni **önermiyoruz** — sadece akış portlarını (47984, 47989, 48010, pasif port aralığı) yönlendir; panele uzaktan erişim gerekiyorsa VPN kullan. Panel şifresinin gücü tamamen senin seçimine bağlıdır.
+Telefon dosya gezgini ve ekran seçimi (port 47992) bir erişim anahtarıyla korunur. Anahtar yalnızca PIN eşleştirmesinden hemen sonra (ya da tepsiden açılan 2 dakikalık pencerede) ve yalnızca yerel ağdaki bir cihaza verilir; her verilişte tepside bildirim çıkar. Tanımadığın bir adres görürsen **Dosya/Ekran Erişimini Sıfırla**'yı kullan.
+
+Kurulum betiği yönetim panelini (47990) ve dosya/ekran servisini (47992) güvenlik duvarında **yalnızca yerel alt ağa** açar. Bunu router üzerinden internete yönlendirmeni **önermiyoruz** — sadece akış portlarını (47984, 47989, 48010, pasif port aralığı) yönlendir; panele uzaktan erişim gerekiyorsa VPN kullan. Panel şifresinin gücü tamamen senin seçimine bağlıdır.
 
 ## Katkı
 

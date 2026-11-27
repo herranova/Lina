@@ -64,9 +64,9 @@ public sealed class ServerInfoForm : Form
         lines.Add("Lina bağlantı portları:");
         lines.Add("  47989  (akış - HTTP)");
         lines.Add("  47984  (akış - HTTPS)");
-        lines.Add($"  {SunshineClient.WebUiPort}  (yönetim paneli, sadece PC üzerinden)");
+        lines.Add($"  {SunshineClient.WebUiPort}  (yönetim paneli, yalnızca yerel ağ)");
         lines.Add("  48010  (RTSP)");
-        lines.Add($"  {TransferService.Port}  (ekran seçimi)");
+        lines.Add($"  {TransferService.Port}  (ekran seçimi + dosya gezgini, yalnızca yerel ağ)");
         lines.Add("");
         lines.Add("Telefon uygulamasında 'Sunucu Ara' ile otomatik bulabilir");
         lines.Add("veya yukarıdaki IP adresini elle girebilirsin.");
